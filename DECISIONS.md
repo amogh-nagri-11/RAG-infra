@@ -103,3 +103,21 @@ a MacBook Air M4 (16GB, CPU/MPS only). `faiss-cpu` ships a native arm64 macOS
 wheel (1.14.3 installed cleanly), so no source build or fallback was needed; if a
 future environment lacked the wheel, the fallback would be `conda install faiss`
 or building from source, but that case hasn't arisen here.
+
+## D12 — BM25 rebuilt in memory on startup, not persisted
+The sparse index (`rank_bm25.BM25Okapi`) is rebuilt from `chunks.jsonl` on first
+use rather than serialized to disk. Reason: rank_bm25 has no stable
+serialization format — persisting it would mean pickling internal state, which is
+brittle across library versions and not worth it. At portfolio scale (thousands
+of chunks) tokenizing the corpus and constructing the index is milliseconds, so
+the rebuild is effectively free. Contrast with the dense index (D7), which *is*
+persisted because embedding is the genuinely expensive step. If the corpus ever
+grew large enough that rebuild latency mattered, we'd persist the tokenized
+corpus (cheap, stable) and reconstruct BM25 from it — not pickle the object.
+
+Tokenization is one documented function (`tokenize`): lowercase, split on
+non-alphanumeric, drop empties — no stemming, no stopwords. The *same* function
+tokenizes documents and queries so they share a vocabulary, and keeping it in one
+place makes the lexical contract defensible. `search` returns the identical
+`list[(chunk_id, score)]` shape as `dense_index.search` so Phase 5 (RRF) can fuse
+both retrievers without special-casing either.
