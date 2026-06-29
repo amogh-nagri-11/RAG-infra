@@ -75,3 +75,31 @@ We use the `tokenizers` library directly rather than `transformers`/AutoTokenize
 pulling torch into the dependency tree. Normalization is deliberately minimal
 (strip + collapse whitespace, drop empties); `.md` is treated as plain text, no
 markdown parsing — that's extraction noise orthogonal to retrieval (cf. D2).
+
+(Note: Phase 3 brings in sentence-transformers, which depends on `transformers`
+and therefore `tokenizers`. The pin was aligned to that resolution — torch now
+arrives anyway via the embedder, so the "no torch" benefit above is superseded;
+the tokenizer choice still gives us exact, model-matched chunk boundaries.)
+
+## D10 — IndexFlatIP over L2-normalized vectors = exact cosine
+Embeddings are L2-normalized at embed time (`embed_texts`), and the index is a
+`faiss.IndexFlatIP` (inner-product). For unit vectors, inner product *is* cosine
+similarity — so flat-IP search returns exact cosine-nearest neighbours with no
+score normalization step and scores that read naturally in [-1, 1] (~1 = very
+similar). This pairs with D3 (flat/exact) and keeps dense_score directly
+interpretable in the response (D8). bge is trained for cosine/IP retrieval, so
+this is the metric the model expects.
+
+Storage/model split is deliberate: `embedder` owns the model, `dense_index` owns
+persistence + search. A `faiss_ids.json` sidecar maps index row -> chunk_id so
+search results rehydrate to full chunks; the FAISS file itself stores only
+vectors. Index and id map are loaded once and cached, and a rebuild clears the
+cache.
+
+## D11 — Device selection: MPS > CPU, never CUDA
+The embedder probes `torch.backends.mps.is_available()` and uses MPS on Apple
+Silicon, falling back to CPU. CUDA is never attempted — the project is pinned to
+a MacBook Air M4 (16GB, CPU/MPS only). `faiss-cpu` ships a native arm64 macOS
+wheel (1.14.3 installed cleanly), so no source build or fallback was needed; if a
+future environment lacked the wheel, the fallback would be `conda install faiss`
+or building from source, but that case hasn't arisen here.

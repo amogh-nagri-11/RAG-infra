@@ -40,7 +40,7 @@ Ingest → chunk → {dense (FAISS) + sparse (BM25)} → fuse (RRF) → rerank
 ## Phase status
 - [x] Phase 1 — skeleton, contracts, docs
 - [x] Phase 2 — ingestion & chunking
-- [ ] Phase 3 — dense retrieval (FAISS)
+- [x] Phase 3 — dense retrieval (FAISS)
 - [ ] Phase 4 — sparse retrieval (BM25)
 - [ ] Phase 5 — hybrid fusion (RRF)
 - [ ] Phase 6 — reranking (cross-encoder)
@@ -49,5 +49,8 @@ Ingest → chunk → {dense (FAISS) + sparse (BM25)} → fuse (RRF) → rerank
 ## How to run
     python -m venv .venv && source .venv/bin/activate
     pip install -r requirements.txt
+    python -m app.retrieval.ingest        # corpus -> data/index/chunks.jsonl
+    python -m app.retrieval.dense_index   # chunks -> data/index/faiss.index
     uvicorn app.main:app --reload
-    # GET http://localhost:8000/health
+    # GET  http://localhost:8000/health
+    # POST http://localhost:8000/query  {"query": "...", "top_k": 5}

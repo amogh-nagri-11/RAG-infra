@@ -4,7 +4,15 @@ pydantic==2.10.4
 pydantic-settings==2.7.1
 
 # Phase 2 — ingestion & chunking. `tokenizers` (not transformers) gives the bge
-# fast tokenizer from its tokenizer.json without pulling in torch.
-tokenizers==0.23.1
+# fast tokenizer from its tokenizer.json. Version is pinned to the one
+# sentence-transformers/transformers (Phase 3) resolves to, to avoid conflicts.
+tokenizers==0.22.2
 # PDF text extraction only (no OCR / tables / layout). See DECISIONS D2.
 pypdf==6.14.2
+
+# Phase 3 — dense retrieval. sentence-transformers serves the bge embedder
+# (pulls in torch/transformers); faiss-cpu has a native arm64 macOS wheel
+# (no fallback needed); numpy is the array interchange type.
+sentence-transformers==5.6.0
+faiss-cpu==1.14.3
+numpy==2.4.6
