@@ -6,3 +6,5 @@ pydantic-settings==2.7.1
 # Phase 2 — ingestion & chunking. `tokenizers` (not transformers) gives the bge
 # fast tokenizer from its tokenizer.json without pulling in torch.
 tokenizers==0.23.1
+# PDF text extraction only (no OCR / tables / layout). See DECISIONS D2.
+pypdf==6.14.2

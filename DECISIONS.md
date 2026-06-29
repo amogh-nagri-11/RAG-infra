@@ -8,9 +8,24 @@ together. Frameworks hide the mechanism (chunking, fusion, reranking) that's
 exactly what an interviewer probes. Cost: more code. Benefit: every line is
 explainable.
 
-## D2 — `.txt`/`.md` only
-PDF parsing introduces extraction noise (layout, tables, OCR) orthogonal to
-retrieval quality. Scoping it out keeps focus on the retrieval pipeline.
+## D2 — `.txt`/`.md`/`.pdf` (PDF is text-extraction only)
+We support `.txt`, `.md`, and `.pdf`. PDFs are run through `pypdf` to pull their
+text layer page-by-page, then fed into the *same* normalize + token-aware
+chunking path as txt/md — no separate PDF chunking logic. This adds the most
+common real-world document format at low cost.
+
+Deliberate scope boundaries (the parts of PDF that are extraction noise
+orthogonal to retrieval quality, cf. the original txt/md-only rationale):
+- **No OCR / scanned PDFs.** A PDF with no usable text layer is logged and
+  skipped rather than emitting garbage chunks; we never rasterize-then-OCR.
+- **No table reconstruction.** Tables come out as whatever linear text pypdf
+  yields; we don't rebuild rows/columns.
+- **No multi-column layout handling.** Reading order follows pypdf's extraction;
+  we don't re-flow columns.
+
+These stay out because they're document-extraction problems, not retrieval
+problems — solving them wouldn't demonstrate anything about the retrieval layer,
+which is the project's point.
 
 ## D3 — FAISS flat (exact) index, not HNSW/IVF
 At portfolio corpus scale (thousands of chunks, not millions), exact search is

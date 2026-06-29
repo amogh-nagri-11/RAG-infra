@@ -16,7 +16,8 @@ Engine (the serving layer). Portfolio project for an AI-infra / backend role.
 - **Runs on a MacBook Air M4, 16GB, CPU/MPS only.** No CUDA, no GPU assumptions.
   Models must be small and local (bge-small embeddings, bge-reranker-base).
 - **No LLM API required to run.** Core path is fully local and offline-capable.
-- Document formats: `.txt` and `.md` only.
+- Document formats: `.txt`, `.md`, and `.pdf` (PDF is text-extraction only —
+  no OCR, tables, or multi-column layout handling).
 - Index persists to disk (FAISS index + chunks), loaded on startup.
 
 ## Architecture (target end state)

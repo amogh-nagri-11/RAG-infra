@@ -11,5 +11,6 @@ data/corpus/*
 !data/corpus/roman_empire.txt
 !data/corpus/tcp_protocol.md
 !data/corpus/espresso.txt
+!data/corpus/black_holes.pdf
 .pytest_cache/
 .DS_Store
