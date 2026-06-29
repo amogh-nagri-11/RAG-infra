@@ -1,0 +1,14 @@
+Photosynthesis is the process by which green plants, algae, and some bacteria
+convert light energy into chemical energy stored in glucose. It takes place
+mainly in the chloroplasts, organelles packed with the green pigment chlorophyll
+that absorbs light most strongly in the blue and red parts of the spectrum.
+
+The process has two linked stages. The light-dependent reactions occur in the
+thylakoid membranes, where absorbed light splits water molecules, releasing
+oxygen as a by-product and producing the energy carriers ATP and NADPH. The
+light-independent reactions, also called the Calvin cycle, take place in the
+stroma and use that ATP and NADPH to fix carbon dioxide into sugars.
+
+Photosynthesis is the foundation of nearly every food chain on Earth and is the
+original source of the oxygen in the atmosphere. Without it, complex aerobic life
+as we know it could not exist.

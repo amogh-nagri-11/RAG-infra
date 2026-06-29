@@ -38,7 +38,7 @@ Ingest → chunk → {dense (FAISS) + sparse (BM25)} → fuse (RRF) → rerank
 
 ## Phase status
 - [x] Phase 1 — skeleton, contracts, docs
-- [ ] Phase 2 — ingestion & chunking
+- [x] Phase 2 — ingestion & chunking
 - [ ] Phase 3 — dense retrieval (FAISS)
 - [ ] Phase 4 — sparse retrieval (BM25)
 - [ ] Phase 5 — hybrid fusion (RRF)
