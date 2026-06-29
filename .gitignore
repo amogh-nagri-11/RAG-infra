@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+data/index/
+data/corpus/*
+!data/corpus/.gitkeep
+.pytest_cache/
+.DS_Store

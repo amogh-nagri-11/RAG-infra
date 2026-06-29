@@ -1,0 +1,30 @@
+from pathlib import Path
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Central config. Override any field via environment variables or .env."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # Paths
+    corpus_dir: Path = Path("data/corpus")
+    index_dir: Path = Path("data/index")
+
+    # Retrieval knobs (used from Phase 3 onward; declared now so contracts are stable)
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    reranker_model: str = "BAAI/bge-reranker-base"
+    chunk_size: int = 512          # tokens
+    chunk_overlap: int = 64        # tokens
+    default_top_k: int = 5
+    candidate_pool: int = 50       # how wide we retrieve before reranking
+
+    # Service
+    app_name: str = "rag-infra"
+
+
+settings = Settings()
