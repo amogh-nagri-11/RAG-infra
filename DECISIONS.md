@@ -121,3 +121,34 @@ tokenizes documents and queries so they share a vocabulary, and keeping it in on
 place makes the lexical contract defensible. `search` returns the identical
 `list[(chunk_id, score)]` shape as `dense_index.search` so Phase 5 (RRF) can fuse
 both retrievers without special-casing either.
+
+## D13 — RRF over weighted score fusion; k_rrf = 60
+We fuse dense and sparse with Reciprocal Rank Fusion, combining on **rank**, not
+raw score: `score(d) = Σ_r 1 / (k_rrf + rank_r(d))`.
+
+Why not normalize-and-add raw scores? Because the two scores aren't on the same
+scale and never will be: cosine similarity is bounded ~0..1, BM25 is unbounded
+and corpus-dependent (it grew to ~4 on one of our test queries). Weighted fusion
+of raw scores therefore needs (a) per-corpus normalization and (b) a weight to
+tune — both of which drift as the corpus changes and turn into magic numbers you
+can't defend. RRF throws the magnitudes away and keeps only the ordering, so a
+document ranked #1 by either retriever contributes the same amount regardless of
+whether that retriever's scores happen to be big or small. The result is robust
+to scale differences, needs no normalization, and has no per-corpus tuning — it
+just works across corpora. This is the project's central signal (cf. D5), so the
+parameter-light, defensible choice matters most here.
+
+What k_rrf does: it's a rank-smoothing constant in the denominator. With k=60,
+rank 1 contributes 1/61 ≈ 0.0164 and rank 2 contributes 1/62 ≈ 0.0161 — a small
+gap. A *small* k would make the #1 spot dominate (winner-take-all); a *large* k
+flattens the curve so deeper ranks still matter and agreement across retrievers
+(appearing in both lists, even at modest ranks) wins out. 60 is the value from
+the original RRF paper (Cormack et al., 2009) and the community default — it
+biases toward rewarding consensus over any single retriever's top pick, which is
+exactly the hybrid behavior we want. Lives in `config.py` as `rrf_k`.
+
+Implementation note: `reciprocal_rank_fusion` takes a *list of ranked lists*, not
+a hard-coded dense+sparse pair. Retrievers that don't return a document
+contribute nothing for it (no penalty term). This keeps the retriever set
+open-ended — Phase 6 reranking slots in as just another stage in the pipeline
+without changing the fusion math.

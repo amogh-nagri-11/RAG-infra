@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     chunk_overlap: int = 64        # tokens
     default_top_k: int = 5
     candidate_pool: int = 50       # how wide we retrieve before reranking
+    rrf_k: int = 60                # RRF rank-smoothing constant (see DECISIONS D13)
 
     # Service
     app_name: str = "rag-infra"
