@@ -44,7 +44,9 @@ Ingest → chunk → {dense (FAISS) + sparse (BM25)} → fuse (RRF) → rerank
 - [x] Phase 4 — sparse retrieval (BM25)
 - [x] Phase 5 — hybrid fusion (RRF)
 - [x] Phase 6 — reranking (cross-encoder)
-- [ ] Phase 7 — caching, eval, Docker, polish
+- [x] Phase 7 — caching, eval, Docker, polish
+      (Redis cache, recall@k/MRR eval harness, Dockerfile + compose. The optional
+      Groq generation demo was intentionally skipped — service stays retrieval-only.)
 
 ## How to run
     python -m venv .venv && source .venv/bin/activate
@@ -54,3 +56,6 @@ Ingest → chunk → {dense (FAISS) + sparse (BM25)} → fuse (RRF) → rerank
     uvicorn app.main:app --reload
     # GET  http://localhost:8000/health
     # POST http://localhost:8000/query  {"query": "...", "top_k": 5}
+
+    python -m app.eval.run                # recall@k + MRR per stage
+    docker compose up --build             # app + Redis together

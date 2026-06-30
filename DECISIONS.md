@@ -186,3 +186,45 @@ sets `rerank_score` and makes it the final `score`, leaving dense/sparse scores
 intact for provenance (D8). The stage is gated by `rerank_enabled` (default True)
 so Phase 7 can benchmark off vs on; with it off, the pipeline returns the
 RRF-ranked top-k unchanged.
+
+## D15 — Redis cache, best-effort with graceful degradation
+`/query` caches results in Redis keyed by `(normalized query, top_k,
+rerank_enabled)`; a hit skips the whole pipeline, which is where ~all latency
+lives (D14: rerank dominates, embedding second, search/fusion negligible). The
+key normalizes the query (lowercase + whitespace-collapse) so trivially different
+spellings share an entry, and includes `top_k`/`rerank_enabled` because changing
+either changes the results — caching across them would serve wrong answers.
+
+Crucially, **Redis is an accelerator, not a dependency**. Every cache operation is
+wrapped so that if Redis is unreachable, it degrades to a no-op (logged once) and
+the request runs uncached rather than 500ing. Rationale: the core retrieval path
+is fully local and offline-capable (a hard constraint of the project) — bolting a
+*required* network service onto it would break that promise and add an
+availability dependency for what is purely an optimization. So a dead cache costs
+latency, never correctness or uptime. `cache_enabled` can also turn it off
+entirely (useful for the eval harness and benchmarking), and TTL is configurable
+(`cache_ttl_seconds`, default 1h) so a corpus/index rebuild's stale entries
+expire on their own.
+
+## D16 — Eval on a clustered corpus; honest metrics over a flattering table
+The eval harness (`app/eval/`) scores four configurations — dense, sparse, fused,
+fused+rerank — with recall@k and MRR over a labeled query set tagged
+semantic / lexical / adversarial.
+
+The non-obvious design choice is the *corpus*. An early 5-document corpus of
+topically-distinct docs made every method score ~1.0: with no overlap, any
+retriever ranks the one relevant doc first trivially, so the stages can't be
+told apart. That's a measurement artifact, not a finding. The corpus was grown to
+18 docs arranged in **overlapping clusters** (TCP/UDP/HTTP/DNS;
+black-holes/neutron-stars/supernova/Neptune; photosynthesis/respiration/
+mitochondria/DNA; etc.) precisely so retrievers have near-neighbours to confuse —
+which is where fusion and reranking have room to help. Adversarial queries target
+those confusable pairs.
+
+We report the numbers honestly rather than engineering a table where each stage
+strictly beats the last. On this corpus recall@1 ties across the strong methods;
+the pipeline's edge shows up in **ranking quality (MRR) and recall@3**, and in the
+per-kind view (sparse-only alone drops on semantic paraphrases; only fused+rerank
+reaches recall@3 = 1.0 on adversarial queries). The point of the eval is to make
+each stage's contribution *legible and defensible*, not to manufacture a winner —
+a fabricated table falls apart the moment someone re-runs it.
