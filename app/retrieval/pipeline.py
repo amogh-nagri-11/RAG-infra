@@ -1,14 +1,13 @@
-"""Retrieval orchestration: dense + sparse -> RRF fusion -> top-k.
+"""Retrieval orchestration: dense + sparse -> RRF fusion -> (rerank) -> top-k.
 
-This is the seam the API talks to. It runs each retriever wide (over
-`candidate_pool` candidates), fuses their *rankings* with RRF, then hydrates the
-top-k fused ids into full `RetrievedChunk`s — carrying each chunk's dense and
-sparse sub-scores for provenance (DECISIONS D8), with `score` = the RRF score.
+This is the seam the API talks to. The pattern is retrieve-wide-rerank-narrow:
+run each retriever over `candidate_pool` candidates, fuse their *rankings* with
+RRF, then (when enabled) rerank that small pool with a cross-encoder and keep the
+top-k. Each `RetrievedChunk` carries dense / sparse / rerank sub-scores for
+provenance (DECISIONS D8); `score` is the final ranking signal — the rerank score
+when reranking ran, otherwise the RRF score.
 
-Adding a stage later (e.g. Phase 6 reranking on the fused candidate pool) slots
-in here without touching the retrievers or the fusion math.
-
-Run as a module for a side-by-side dense / sparse / fused comparison:
+Run as a module for a dense / sparse / fused / reranked comparison:
 
     python -m app.retrieval.pipeline "your query here"
 """
@@ -20,7 +19,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from app.config import settings
-from app.retrieval import dense_index, sparse_index
+from app.retrieval import dense_index, reranker, sparse_index
 from app.retrieval.fusion import reciprocal_rank_fusion
 from app.schemas import Chunk, RetrievedChunk
 
@@ -36,23 +35,26 @@ def _load_chunk_map() -> dict[str, Chunk]:
         return {c.chunk_id: c for c in chunks}
 
 
-def retrieve(query: str, top_k: int) -> list[RetrievedChunk]:
-    """Hybrid retrieval: fuse dense + sparse over the candidate pool, return top-k."""
+def _fused_candidates(query: str) -> list[RetrievedChunk]:
+    """Run dense + sparse over the candidate pool, fuse, hydrate to RetrievedChunks.
+
+    Returns the full fused candidate pool (not yet truncated to top_k), with
+    `score` set to the RRF score and dense/sparse sub-scores attached.
+    """
     pool = settings.candidate_pool
     dense_hits = dense_index.search(query, pool)
     sparse_hits = sparse_index.search(query, pool)
 
     fused = reciprocal_rank_fusion([dense_hits, sparse_hits])
 
-    # Look up raw sub-scores by id for provenance on the surviving chunks.
     dense_scores = dict(dense_hits)
     sparse_scores = dict(sparse_hits)
     chunk_map = _load_chunk_map()
 
-    results: list[RetrievedChunk] = []
-    for chunk_id, rrf_score in fused[:top_k]:
+    candidates: list[RetrievedChunk] = []
+    for chunk_id, rrf_score in fused[:pool]:
         chunk = chunk_map[chunk_id]
-        results.append(
+        candidates.append(
             RetrievedChunk(
                 chunk_id=chunk.chunk_id,
                 doc_id=chunk.doc_id,
@@ -62,38 +64,64 @@ def retrieve(query: str, top_k: int) -> list[RetrievedChunk]:
                 sparse_score=sparse_scores.get(chunk_id),
             )
         )
-    return results
+    return candidates
 
 
-def _format(ranked: list[tuple[str, float]], k: int) -> list[str]:
-    return [f"{cid:<18} {score:7.4f}" for cid, score in ranked[:k]]
+def retrieve(query: str, top_k: int) -> list[RetrievedChunk]:
+    """Hybrid retrieval: fuse dense + sparse, optionally rerank, return top-k.
+
+    With `rerank_enabled`, the cross-encoder rescores the whole fused pool and the
+    top-k are taken by rerank_score. Otherwise the top-k are taken by RRF score.
+    """
+    candidates = _fused_candidates(query)
+
+    if settings.rerank_enabled:
+        candidates = reranker.rerank(query, candidates)
+
+    return candidates[:top_k]
+
+
+def _format(chunks: list[RetrievedChunk], k: int, score_attr: str) -> list[str]:
+    out = []
+    for c in chunks[:k]:
+        value = getattr(c, score_attr)
+        out.append(f"{c.chunk_id:<18} {value:8.4f}" if value is not None else f"{c.chunk_id:<18}    --  ")
+    return out
 
 
 def main() -> None:
     # Default query where lexical and semantic deliberately disagree:
     # "reliable ordered delivery" are verbatim TCP terms (sparse -> tcp_protocol),
     # but the word "espresso" pulls the embedding toward the coffee doc
-    # (dense -> espresso). RRF reconciles the two ranked lists.
+    # (dense -> espresso). Fusion reconciles; the cross-encoder then judges which
+    # candidate actually answers the query by reading query+chunk together.
     query = " ".join(sys.argv[1:]) or "reliable ordered delivery of espresso"
     k = settings.default_top_k
 
     dense_hits = dense_index.search(query, settings.candidate_pool)
     sparse_hits = sparse_index.search(query, settings.candidate_pool)
     fused = reciprocal_rank_fusion([dense_hits, sparse_hits])
+    candidates = _fused_candidates(query)
+    reranked = reranker.rerank(query, candidates)
 
-    dense_col = _format(dense_hits, k)
-    sparse_col = _format(sparse_hits, k)
-    fused_col = _format(fused, k)
+    dense_col = [f"{cid:<18} {s:8.4f}" for cid, s in dense_hits[:k]]
+    sparse_col = [f"{cid:<18} {s:8.4f}" for cid, s in sparse_hits[:k]]
+    fused_col = [f"{cid:<18} {s:8.4f}" for cid, s in fused[:k]]
+    rerank_col = _format(reranked, k, "rerank_score")
 
     print(f"Query: {query!r}\n")
-    header = f"{'DENSE (cosine)':<28}{'SPARSE (bm25)':<28}{'FUSED (rrf)':<28}"
-    print(header)
-    print("-" * len(header))
+    cols = ["DENSE (cosine)", "SPARSE (bm25)", "FUSED (rrf)", "RERANKED (cross-enc)"]
+    width = 30
+    print("".join(c.ljust(width) for c in cols))
+    print("-" * (width * len(cols)))
     for i in range(k):
-        d = dense_col[i] if i < len(dense_col) else ""
-        s = sparse_col[i] if i < len(sparse_col) else ""
-        f = fused_col[i] if i < len(fused_col) else ""
-        print(f"{d:<28}{s:<28}{f:<28}")
+        row = [
+            dense_col[i] if i < len(dense_col) else "",
+            sparse_col[i] if i < len(sparse_col) else "",
+            fused_col[i] if i < len(fused_col) else "",
+            rerank_col[i] if i < len(rerank_col) else "",
+        ]
+        print("".join(cell.ljust(width) for cell in row))
 
 
 if __name__ == "__main__":

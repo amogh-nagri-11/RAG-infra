@@ -43,7 +43,7 @@ Ingest → chunk → {dense (FAISS) + sparse (BM25)} → fuse (RRF) → rerank
 - [x] Phase 3 — dense retrieval (FAISS)
 - [x] Phase 4 — sparse retrieval (BM25)
 - [x] Phase 5 — hybrid fusion (RRF)
-- [ ] Phase 6 — reranking (cross-encoder)
+- [x] Phase 6 — reranking (cross-encoder)
 - [ ] Phase 7 — caching, eval, Docker, polish
 
 ## How to run

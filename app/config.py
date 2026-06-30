@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     default_top_k: int = 5
     candidate_pool: int = 50       # how wide we retrieve before reranking
     rrf_k: int = 60                # RRF rank-smoothing constant (see DECISIONS D13)
+    rerank_enabled: bool = True    # cross-encoder rerank stage (A/B'able in Phase 7)
 
     # Service
     app_name: str = "rag-infra"

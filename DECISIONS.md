@@ -152,3 +152,37 @@ a hard-coded dense+sparse pair. Retrievers that don't return a document
 contribute nothing for it (no penalty term). This keeps the retriever set
 open-ended — Phase 6 reranking slots in as just another stage in the pipeline
 without changing the fusion math.
+
+## D14 — Cross-encoder rerank on the fused pool (recall then precision)
+Final stage: a cross-encoder (BAAI/bge-reranker-base) rescores the fused
+candidate pool and we keep the top-k by rerank_score. This implements the
+retrieve-wide-rerank-narrow pattern promised in D6.
+
+Bi-encoder vs cross-encoder. The retrievers (dense embedder, BM25) are
+*bi-encoders* in spirit: query and document are encoded independently, then
+compared by a cheap similarity. That independence is what makes them fast enough
+to score a whole corpus and gives good **recall** — but it's also their ceiling,
+because the model never sees the query and the document *together*. A
+cross-encoder takes the (query, chunk) pair as a single input, so attention can
+relate specific query words to specific document words and judge actual
+relevance, not just vector proximity. That gives much higher **precision** — at a
+cost: there's no precomputable document vector, so every candidate is a full
+model forward pass at query time.
+
+Why on the fused pool, not the raw corpus. Cross-encoding is O(candidates) model
+passes per query — fine for ~50 fused candidates, ruinous for the whole corpus
+(and it scales with corpus size, defeating the point of an index). So the cheap,
+high-recall retrievers + RRF do the wide filtering down to a small, likely-
+relevant pool, and the expensive, high-precision reranker does the final ordering
+on just that pool. Recall from retrieval, precision from reranking — neither
+stage is asked to do the other's job. Our demo query shows the payoff: RRF left
+the two contested docs tied, and the cross-encoder broke the tie correctly,
+promoting `tcp_protocol` (the doc that actually matches "reliable ordered
+delivery") over the `espresso` distractor.
+
+Mechanics: the model is a lazy module-level singleton (loaded once, not per
+request), CPU/MPS only via the embedder's `_select_device` (no CUDA). `rerank`
+sets `rerank_score` and makes it the final `score`, leaving dense/sparse scores
+intact for provenance (D8). The stage is gated by `rerank_enabled` (default True)
+so Phase 7 can benchmark off vs on; with it off, the pipeline returns the
+RRF-ranked top-k unchanged.
