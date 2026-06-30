@@ -27,8 +27,13 @@ def health() -> HealthResponse:
 
 @app.post("/query", response_model=QueryResponse)
 def query(req: QueryRequest) -> QueryResponse:
-    """Hybrid retrieval (Phase 5): dense + sparse fused with RRF. Rerank lands in 6."""
+    """Hybrid retrieval: dense + sparse -> RRF -> cross-encoder rerank -> top-k."""
     start = time.perf_counter()
-    results = pipeline.retrieve(req.query, req.top_k)
+    results, stage_timings = pipeline.retrieve(req.query, req.top_k)
     latency_ms = (time.perf_counter() - start) * 1000
-    return QueryResponse(query=req.query, results=results, latency_ms=latency_ms)
+    return QueryResponse(
+        query=req.query,
+        results=results,
+        latency_ms=latency_ms,
+        stage_timings=stage_timings,
+    )

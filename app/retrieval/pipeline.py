@@ -15,11 +15,14 @@ Run as a module for a dense / sparse / fused / reranked comparison:
 from __future__ import annotations
 
 import sys
+import time
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 
 from app.config import settings
 from app.retrieval import dense_index, reranker, sparse_index
+from app.retrieval.embedder import embed_texts
 from app.retrieval.fusion import reciprocal_rank_fusion
 from app.schemas import Chunk, RetrievedChunk
 
@@ -35,24 +38,25 @@ def _load_chunk_map() -> dict[str, Chunk]:
         return {c.chunk_id: c for c in chunks}
 
 
-def _fused_candidates(query: str) -> list[RetrievedChunk]:
-    """Run dense + sparse over the candidate pool, fuse, hydrate to RetrievedChunks.
+@contextmanager
+def _timed(timings: dict[str, float], key: str):
+    """Record the wall-clock duration of a block into `timings[key]` (ms)."""
+    start = time.perf_counter()
+    try:
+        yield
+    finally:
+        timings[key] = (time.perf_counter() - start) * 1000
 
-    Returns the full fused candidate pool (not yet truncated to top_k), with
-    `score` set to the RRF score and dense/sparse sub-scores attached.
-    """
-    pool = settings.candidate_pool
-    dense_hits = dense_index.search(query, pool)
-    sparse_hits = sparse_index.search(query, pool)
 
-    fused = reciprocal_rank_fusion([dense_hits, sparse_hits])
-
-    dense_scores = dict(dense_hits)
-    sparse_scores = dict(sparse_hits)
+def _hydrate(
+    fused: list[tuple[str, float]],
+    dense_scores: dict[str, float],
+    sparse_scores: dict[str, float],
+) -> list[RetrievedChunk]:
+    """Turn fused (chunk_id, rrf_score) pairs into RetrievedChunks with provenance."""
     chunk_map = _load_chunk_map()
-
     candidates: list[RetrievedChunk] = []
-    for chunk_id, rrf_score in fused[:pool]:
+    for chunk_id, rrf_score in fused:
         chunk = chunk_map[chunk_id]
         candidates.append(
             RetrievedChunk(
@@ -67,18 +71,33 @@ def _fused_candidates(query: str) -> list[RetrievedChunk]:
     return candidates
 
 
-def retrieve(query: str, top_k: int) -> list[RetrievedChunk]:
-    """Hybrid retrieval: fuse dense + sparse, optionally rerank, return top-k.
+def retrieve(query: str, top_k: int) -> tuple[list[RetrievedChunk], dict[str, float]]:
+    """Hybrid retrieval with per-stage timings (ms).
 
-    With `rerank_enabled`, the cross-encoder rescores the whole fused pool and the
-    top-k are taken by rerank_score. Otherwise the top-k are taken by RRF score.
+    Embeds the query once, runs dense + sparse over the candidate pool, fuses with
+    RRF, optionally reranks the pool with the cross-encoder, returns top-k. Returns
+    (results, stage_timings). With `rerank_enabled`, top-k is by rerank_score;
+    otherwise by RRF score.
     """
-    candidates = _fused_candidates(query)
+    pool = settings.candidate_pool
+    timings: dict[str, float] = {}
+
+    with _timed(timings, "embed"):
+        query_vec = embed_texts([query])
+    with _timed(timings, "dense_search"):
+        dense_hits = dense_index.search_vector(query_vec, pool)
+    with _timed(timings, "sparse_search"):
+        sparse_hits = sparse_index.search(query, pool)
+    with _timed(timings, "fusion"):
+        fused = reciprocal_rank_fusion([dense_hits, sparse_hits])[:pool]
+
+    candidates = _hydrate(fused, dict(dense_hits), dict(sparse_hits))
 
     if settings.rerank_enabled:
-        candidates = reranker.rerank(query, candidates)
+        with _timed(timings, "rerank"):
+            candidates = reranker.rerank(query, candidates)
 
-    return candidates[:top_k]
+    return candidates[:top_k], timings
 
 
 def _format(chunks: list[RetrievedChunk], k: int, score_attr: str) -> list[str]:
@@ -101,7 +120,7 @@ def main() -> None:
     dense_hits = dense_index.search(query, settings.candidate_pool)
     sparse_hits = sparse_index.search(query, settings.candidate_pool)
     fused = reciprocal_rank_fusion([dense_hits, sparse_hits])
-    candidates = _fused_candidates(query)
+    candidates = _hydrate(fused[:settings.candidate_pool], dict(dense_hits), dict(sparse_hits))
     reranked = reranker.rerank(query, candidates)
 
     dense_col = [f"{cid:<18} {s:8.4f}" for cid, s in dense_hits[:k]]

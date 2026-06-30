@@ -32,6 +32,10 @@ class QueryResponse(BaseModel):
     query: str
     results: list[RetrievedChunk]
     latency_ms: float
+    # Per-stage wall-clock in ms (embed, dense_search, sparse_search, fusion,
+    # rerank). None when not measured (e.g. served from cache).
+    stage_timings: dict[str, float] | None = None
+    cached: bool = False
 
 
 class HealthResponse(BaseModel):

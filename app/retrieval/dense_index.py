@@ -90,10 +90,13 @@ def _load() -> tuple[faiss.Index, list[str]]:
     return index, ids
 
 
-def search(query: str, k: int) -> list[tuple[str, float]]:
-    """Return up to k (chunk_id, cosine_score) pairs, best first."""
+def search_vector(query_vec, k: int) -> list[tuple[str, float]]:
+    """Search the index with an already-embedded (1, dim) query vector.
+
+    Split out from `search` so callers that want to time embedding separately
+    (the pipeline's stage instrumentation) can embed once and search here.
+    """
     index, ids = _load()
-    query_vec = embed_texts([query])
     k = min(k, index.ntotal)
     if k <= 0:
         return []
@@ -104,6 +107,11 @@ def search(query: str, k: int) -> list[tuple[str, float]]:
             continue
         results.append((ids[row], float(score)))
     return results
+
+
+def search(query: str, k: int) -> list[tuple[str, float]]:
+    """Return up to k (chunk_id, cosine_score) pairs, best first."""
+    return search_vector(embed_texts([query]), k)
 
 
 def main() -> None:
