@@ -1,0 +1,34 @@
+# Brings up the retrieval API + Redis together: `docker compose up --build`.
+services:
+  app:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      # Point the cache at the Redis service below (overrides the localhost
+      # default in config.py). Pydantic settings reads REDIS_URL -> redis_url.
+      REDIS_URL: redis://redis:6379/0
+    volumes:
+      # Persist the HuggingFace model cache so models download only once.
+      - models:/models
+      # Persist the built index across container restarts.
+      - index:/app/data/index
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  redis:
+    image: redis:7-alpine
+    # Not exposed to the host — only the app talks to it on the internal network.
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    volumes:
+      - redis-data:/data
+
+volumes:
+  models:
+  index:
+  redis-data:
