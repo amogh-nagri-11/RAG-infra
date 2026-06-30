@@ -4,13 +4,13 @@ __pycache__/
 venv/
 .env
 data/index/
+# The curated sample corpus ships with the repo (eval reproducibility), so track
+# the supported document types under data/corpus/. Drop a private corpus elsewhere
+# or add an ignore rule if you don't want it committed.
 data/corpus/*
 !data/corpus/.gitkeep
-# Sample corpus shipped for testing/demo (Phase 2).
-!data/corpus/photosynthesis.txt
-!data/corpus/roman_empire.txt
-!data/corpus/tcp_protocol.md
-!data/corpus/espresso.txt
-!data/corpus/black_holes.pdf
+!data/corpus/*.txt
+!data/corpus/*.md
+!data/corpus/*.pdf
 .pytest_cache/
 .DS_Store

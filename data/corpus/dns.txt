@@ -1,0 +1,11 @@
+The Domain Name System (DNS) is the distributed directory that translates
+human-readable domain names like example.com into the numeric IP addresses that
+computers use to route traffic. Without it, people would have to memorize IP
+addresses instead of names.
+
+A lookup walks a hierarchy: a resolver asks a root server, which points to the
+top-level domain server for .com, which points to the authoritative server for
+the domain, which returns the address. Results are cached with a time-to-live so
+repeated lookups are fast. Most DNS queries travel over UDP for speed, falling
+back to TCP for large responses. Record types include A for IPv4 addresses, AAAA
+for IPv6, MX for mail servers, and CNAME for aliases.

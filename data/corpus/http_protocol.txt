@@ -1,0 +1,10 @@
+HTTP, the Hypertext Transfer Protocol, is the application-layer protocol of the
+web. A client sends a request and the server returns a response. Each request
+names a method — GET to fetch a resource, POST to submit data, PUT to replace it,
+DELETE to remove it — together with a URL and headers.
+
+Responses carry a status code: 200 for success, 301 and 302 for redirects, 404
+when a resource is not found, and 500 for a server error. HTTP is stateless, so
+cookies and tokens are used to carry session context across requests. Modern HTTP
+typically runs over a TCP connection (or QUIC in HTTP/3), and HTTPS adds TLS
+encryption on top.

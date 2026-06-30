@@ -1,0 +1,11 @@
+Cellular respiration is how cells release the energy stored in glucose to power
+life. In broad terms it is the reverse of photosynthesis: where photosynthesis
+uses light to build sugar and gives off oxygen, respiration breaks sugar down
+using oxygen and gives off carbon dioxide and water.
+
+The process runs in stages. Glycolysis splits glucose in the cytoplasm; the
+citric acid cycle and the electron transport chain then complete the breakdown
+inside the mitochondria, consuming oxygen and producing the bulk of the cell's
+ATP — the molecule cells spend as energy. Aerobic respiration yields far more ATP
+per glucose molecule than anaerobic pathways like fermentation, which is why
+oxygen-breathing life can sustain such high activity.

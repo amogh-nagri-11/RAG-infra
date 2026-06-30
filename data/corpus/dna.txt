@@ -1,0 +1,10 @@
+DNA, deoxyribonucleic acid, is the molecule that stores the genetic instructions
+of living things. Its structure is a double helix: two strands twisted around
+each other, linked by pairs of four bases — adenine with thymine, and guanine
+with cytosine. The order of those bases along a strand spells out the information.
+
+Because the bases pair in a fixed way, each strand is a template for the other,
+which is how DNA is copied before a cell divides. Stretches of DNA called genes
+encode proteins: the sequence is transcribed into RNA and then translated into
+chains of amino acids. The complete set of an organism's DNA is its genome, and
+small changes in the sequence — mutations — are the raw material of evolution.
