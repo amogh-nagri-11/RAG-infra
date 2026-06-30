@@ -25,6 +25,12 @@ class Settings(BaseSettings):
     rrf_k: int = 60                # RRF rank-smoothing constant (see DECISIONS D13)
     rerank_enabled: bool = True    # cross-encoder rerank stage (A/B'able in Phase 7)
 
+    # Caching (Phase 7). Redis is optional: if unreachable the service runs
+    # uncached rather than failing — see DECISIONS D15.
+    redis_url: str = "redis://localhost:6379/0"
+    cache_enabled: bool = True
+    cache_ttl_seconds: int = 3600
+
     # Service
     app_name: str = "rag-infra"
 

@@ -20,3 +20,7 @@ numpy==2.4.6
 # Phase 4 — sparse lexical retrieval. BM25Okapi over tokenized chunks; pure
 # Python, rebuilt in memory on startup (not persisted). See DECISIONS D12.
 rank-bm25==0.2.2
+
+# Phase 7 — query-result cache. Optional at runtime: the service degrades to
+# uncached if Redis is unreachable (see DECISIONS D15).
+redis==8.0.1
