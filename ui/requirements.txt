@@ -1,0 +1,5 @@
+# Streamlit console — thin client over the running rag-infra API.
+# Kept separate from the root requirements.txt since the retrieval service
+# itself has no UI dependency (CLAUDE.md: add deps only when a phase needs them).
+streamlit==1.51.0
+requests==2.32.3
