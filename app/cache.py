@@ -78,3 +78,17 @@ def set(key: str, results: list[RetrievedChunk]) -> None:
         _get_client().set(key, payload, ex=settings.cache_ttl_seconds)
     except redis.RedisError as exc:
         _degrade("set", exc)
+
+
+def flush() -> None:
+    """Drop every cached query result. Call after the corpus changes (e.g. a new
+    document is indexed) so stale answers aren't served from before it existed."""
+    if not settings.cache_enabled:
+        return
+    try:
+        client = _get_client()
+        keys = list(client.scan_iter(match=f"{_KEY_PREFIX}:*"))
+        if keys:
+            client.delete(*keys)
+    except redis.RedisError as exc:
+        _degrade("flush", exc)

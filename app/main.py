@@ -1,11 +1,12 @@
 import time
+from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, File, HTTPException, UploadFile
 
 from app import cache
 from app.config import settings
-from app.retrieval import pipeline
-from app.schemas import HealthResponse, QueryRequest, QueryResponse
+from app.retrieval import dense_index, ingest, pipeline, sparse_index
+from app.schemas import Chunk, HealthResponse, QueryRequest, QueryResponse, UploadResponse
 
 app = FastAPI(title=settings.app_name)
 
@@ -56,4 +57,49 @@ def query(req: QueryRequest) -> QueryResponse:
         latency_ms=latency_ms,
         stage_timings=stage_timings,
         cached=False,
+    )
+
+
+@app.post("/documents", response_model=UploadResponse)
+async def upload_document(file: UploadFile = File(...)) -> UploadResponse:
+    """Add a document to the corpus and rebuild the index.
+
+    Writes the upload to `corpus_dir`, then re-chunks the whole corpus and
+    rebuilds the dense (FAISS) and sparse (BM25) indexes — a full rebuild, not
+    an incremental update, consistent with how `ingest`/`dense_index` already
+    work at this corpus scale (DECISIONS: simple defaults over premature
+    optimization). Also drops the query cache so no stale pre-upload answers
+    are served. Synchronous: the request blocks until re-indexing completes.
+    """
+    suffix = Path(file.filename).suffix.lower()
+    if suffix not in ingest.SUPPORTED_SUFFIXES:
+        allowed = ", ".join(sorted(ingest.SUPPORTED_SUFFIXES))
+        raise HTTPException(status_code=400, detail=f"Unsupported file type '{suffix}'. Allowed: {allowed}")
+
+    contents = await file.read()
+    if not contents:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+
+    doc_id = Path(file.filename).stem
+    settings.corpus_dir.mkdir(parents=True, exist_ok=True)
+    (settings.corpus_dir / file.filename).write_bytes(contents)
+
+    total_docs, total_chunks = ingest.build_chunks()
+    dense_index.build_index()
+    sparse_index._load.cache_clear()
+    pipeline._load_chunk_map.cache_clear()
+    cache.flush()
+
+    chunks_path = settings.index_dir / "chunks.jsonl"
+    with chunks_path.open("r", encoding="utf-8") as f:
+        chunks_indexed = sum(
+            1 for line in f if line.strip() and Chunk.model_validate_json(line).doc_id == doc_id
+        )
+
+    return UploadResponse(
+        doc_id=doc_id,
+        filename=file.filename,
+        chunks_indexed=chunks_indexed,
+        total_docs=total_docs,
+        total_chunks=total_chunks,
     )

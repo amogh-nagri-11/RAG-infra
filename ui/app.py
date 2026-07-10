@@ -1,7 +1,14 @@
 """Streamlit console for rag-infra. NOT part of the rag-infra package —
-a thin client over the running FastAPI service (GET /health, POST /query).
-rag-infra itself stays retrieval-only per CLAUDE.md; this is a separate
-consumer, same spirit as scripts/exam_assistant.py.
+a thin client over the running FastAPI service (GET /health, POST /query,
+POST /documents). rag-infra itself stays retrieval-only per CLAUDE.md; this is
+a separate consumer, same spirit as scripts/exam_assistant.py.
+
+Two audiences, two tabs: ANSWER shows the single best-matching passage for
+someone who just wants the information; DETAILS shows every ranked chunk with
+its dense/sparse/rerank scores and per-stage latency for someone inspecting the
+pipeline. Neither tab generates prose — this project retrieves, it does not
+generate (CLAUDE.md) — ANSWER is simply the top retrieved passage presented
+plainly instead of as a scored dev card.
 
 Usage:
     pip install -r ui/requirements.txt
@@ -19,6 +26,7 @@ import streamlit as st
 
 RAG_URL = os.environ.get("RAG_URL", "http://localhost:8000")
 REQUEST_TIMEOUT = 30
+UPLOAD_TIMEOUT = 120  # a rebuild re-embeds the whole corpus; can take a while
 STAGE_ORDER = ["embed", "dense_search", "sparse_search", "fusion", "rerank"]
 STAGE_LABEL = {
     "embed": "EMBED",
@@ -40,6 +48,8 @@ if "results" not in st.session_state:
     st.session_state.results = None
 if "last_query" not in st.session_state:
     st.session_state.last_query = ""
+if "top_k" not in st.session_state:
+    st.session_state.top_k = 5
 
 
 # --------------------------------------------------------------------------
@@ -125,13 +135,6 @@ def inject_css(dark: bool) -> None:
             color: {p['text_dim']};
             margin-top: 4px;
         }}
-        .rag-target {{
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.68rem;
-            color: {p['text_dim']};
-            text-align: right;
-            margin-top: 4px;
-        }}
 
         .rag-pill-row {{ display: flex; gap: 10px; margin-bottom: 26px; flex-wrap: wrap; }}
         .rag-pill {{
@@ -215,6 +218,92 @@ def inject_css(dark: bool) -> None:
         div.stButton > button:hover, div.stFormSubmitButton > button:hover {{
             opacity: 0.88;
             transform: translateY(-1px);
+        }}
+
+        .streamlit-expanderHeader {{
+            font-family: 'JetBrains Mono', monospace !important;
+            font-size: 0.72rem !important;
+            letter-spacing: 0.06em !important;
+            color: {p['text_dim']} !important;
+        }}
+
+        [data-testid="stFileUploaderDropzone"] {{
+            background: {p['bg_panel']} !important;
+            border: 1px dashed {p['border']} !important;
+            border-radius: 10px !important;
+        }}
+        [data-testid="stFileUploaderDropzone"] section {{
+            font-family: 'JetBrains Mono', monospace !important;
+        }}
+        [data-testid="stFileUploaderDropzone"] small {{
+            color: {p['text_dim']} !important;
+        }}
+
+        div[data-testid="stAlert"] {{
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.76rem;
+            border-radius: 10px;
+        }}
+
+        .stTabs [data-baseweb="tab-list"] {{
+            gap: 6px;
+            border-bottom: 1px solid {p['border']};
+        }}
+        .stTabs [data-baseweb="tab"] {{
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.74rem;
+            letter-spacing: 0.14em;
+            color: {p['text_dim']};
+            padding: 10px 4px;
+        }}
+        .stTabs [aria-selected="true"] {{
+            color: {p['text']} !important;
+        }}
+        [data-baseweb="tab-highlight"] {{
+            background-color: {p['accent']} !important;
+        }}
+
+        .rag-answer-panel {{
+            background: {p['bg_panel']};
+            border: 1px solid {p['border']};
+            border-left: 3px solid {p['accent']};
+            border-radius: 14px;
+            padding: 30px 34px;
+            margin-bottom: 24px;
+            box-shadow: 0 4px 18px {p['shadow']};
+        }}
+        .rag-answer-text {{
+            font-size: 1.05rem;
+            line-height: 1.75;
+            color: {p['text']};
+        }}
+        .rag-answer-source {{
+            margin-top: 20px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.68rem;
+            letter-spacing: 0.1em;
+            color: {p['text_dim']};
+        }}
+        .rag-answer-source b {{ color: {p['accent']}; }}
+
+        .rag-related-card {{
+            background: {p['bg_panel_2']};
+            border: 1px solid {p['border']};
+            border-radius: 10px;
+            padding: 14px 18px;
+            margin-bottom: 8px;
+        }}
+        .rag-related-source {{
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.64rem;
+            letter-spacing: 0.08em;
+            color: {p['accent']};
+            margin-bottom: 5px;
+        }}
+        .rag-related-text {{
+            font-size: 0.85rem;
+            line-height: 1.55;
+            color: {p['text_dim']};
         }}
 
         .rag-card {{
@@ -322,12 +411,6 @@ def inject_css(dark: bool) -> None:
             margin: 26px 0 12px 0;
             text-transform: uppercase;
         }}
-
-        .streamlit-expanderHeader {{
-            font-family: 'JetBrains Mono', monospace !important;
-            font-size: 0.72rem !important;
-            color: {p['text_dim']} !important;
-        }}
         </style>
         """,
         unsafe_allow_html=True,
@@ -357,8 +440,29 @@ def run_query(query: str, top_k: int) -> dict | None:
         resp.raise_for_status()
         return resp.json()
     except requests.exceptions.RequestException as exc:
-        st.session_state.error = str(exc)
+        st.session_state.query_error = str(exc)
         return None
+
+
+def upload_document(filename: str, data: bytes) -> dict | None:
+    """POST to /documents. Returns None and sets st.session_state.upload_error
+    on any failure (network error or a 4xx/5xx from the service)."""
+    try:
+        resp = requests.post(
+            f"{RAG_URL}/documents",
+            files={"file": (filename, data)},
+            timeout=UPLOAD_TIMEOUT,
+        )
+    except requests.exceptions.RequestException as exc:
+        st.session_state.upload_error = str(exc)
+        return None
+    if resp.status_code >= 400:
+        try:
+            st.session_state.upload_error = resp.json().get("detail", resp.text)
+        except ValueError:
+            st.session_state.upload_error = resp.text
+        return None
+    return resp.json()
 
 
 # --------------------------------------------------------------------------
@@ -385,7 +489,7 @@ def render_topbar() -> None:
 
 def render_status(health: dict | None) -> None:
     if health is None:
-        pills = [('<div class="rag-pill off">SERVICE <b>UNREACHABLE</b></div>')]
+        pills = ['<div class="rag-pill off">SERVICE <b>UNREACHABLE</b></div>']
     else:
         idx = "READY" if health.get("index_ready") else "NOT BUILT"
         idx_class = "on" if health.get("index_ready") else "off"
@@ -394,6 +498,31 @@ def render_status(health: dict | None) -> None:
             f'<div class="rag-pill {idx_class}">INDEX <b>{idx}</b></div>',
         ]
     st.markdown(f'<div class="rag-pill-row">{"".join(pills)}</div>', unsafe_allow_html=True)
+
+
+def render_upload_panel() -> None:
+    with st.expander("Add a document to the corpus"):
+        uploaded = st.file_uploader(
+            "File", type=["txt", "md", "pdf"], label_visibility="collapsed", key="uploader"
+        )
+        if st.button("ADD DOCUMENT", key="upload_btn"):
+            if uploaded is None:
+                st.warning("Choose a file first.")
+            else:
+                with st.spinner("Indexing document"):
+                    result = upload_document(uploaded.name, uploaded.getvalue())
+                if result is None:
+                    st.error(f"Upload failed: {st.session_state.get('upload_error', 'unknown error')}")
+                else:
+                    st.success(
+                        f"Added '{result['filename']}' — {result['chunks_indexed']} chunk(s) indexed. "
+                        f"Corpus now has {result['total_docs']} document(s), {result['total_chunks']} chunk(s) total."
+                    )
+
+
+def render_search_settings() -> None:
+    with st.expander("Search settings"):
+        st.slider("Number of chunks to retrieve", min_value=1, max_value=20, key="top_k")
 
 
 def render_timings(stage_timings: dict[str, float]) -> None:
@@ -424,7 +553,50 @@ def render_score(label: str, value: float | None) -> str:
     return f"{label} <b>{text}</b>"
 
 
-def render_results(response: dict) -> None:
+def render_answer(response: dict) -> None:
+    """The plain-language view: the single best-matching passage, presented as
+    prose rather than a scored dev card, plus a couple of related passages."""
+    results = response["results"]
+
+    if not results:
+        st.markdown(
+            '<div class="rag-card rag-text-preview">No relevant information was found in the '
+            "indexed corpus. Try rephrasing the question, or add a document that covers this topic.</div>",
+            unsafe_allow_html=True,
+        )
+        return
+
+    top = results[0]
+    st.markdown(
+        f"""
+        <div class="rag-answer-panel">
+            <div class="rag-answer-text">{top['text'].strip()}</div>
+            <div class="rag-answer-source">SOURCE <b>{top['doc_id']}</b></div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    related = results[1:4]
+    if related:
+        st.markdown('<div class="rag-section-label">ALSO RELEVANT</div>', unsafe_allow_html=True)
+        for chunk in related:
+            preview = chunk["text"].strip().replace("\n", " ")
+            preview_short = preview[:200].rstrip() + " ..." if len(preview) > 200 else preview
+            st.markdown(
+                f"""
+                <div class="rag-related-card">
+                    <div class="rag-related-source">{chunk['doc_id']}</div>
+                    <div class="rag-related-text">{preview_short}</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+
+def render_details(response: dict) -> None:
+    """The dev view: every ranked chunk with full score provenance and
+    per-stage pipeline latency."""
     results = response["results"]
     latency = response["latency_ms"]
     cached = response["cached"]
@@ -500,27 +672,30 @@ def main() -> None:
     health = fetch_health()
     render_status(health)
 
+    render_upload_panel()
+    render_search_settings()
+
     with st.form("query_form"):
-        col_q, col_k = st.columns([4, 1])
-        with col_q:
-            query = st.text_input("QUERY", placeholder="Enter a query to search the corpus")
-        with col_k:
-            top_k = st.slider("TOP K", min_value=1, max_value=20, value=5)
+        query = st.text_input("QUERY", placeholder="Ask a question about your documents")
         submitted = st.form_submit_button("SEARCH")
 
     if submitted and query.strip():
-        with st.spinner("Retrieving"):
-            response = run_query(query.strip(), top_k)
+        with st.spinner("Searching"):
+            response = run_query(query.strip(), st.session_state.top_k)
         st.session_state.results = response
         st.session_state.last_query = query.strip()
     elif submitted:
         st.session_state.results = None
 
     if st.session_state.results is not None:
-        render_results(st.session_state.results)
+        tab_answer, tab_details = st.tabs(["ANSWER", "DETAILS"])
+        with tab_answer:
+            render_answer(st.session_state.results)
+        with tab_details:
+            render_details(st.session_state.results)
     elif submitted and not query.strip():
         st.markdown(
-            '<div class="rag-card rag-text-preview">Enter a query before searching.</div>',
+            '<div class="rag-card rag-text-preview">Enter a question before searching.</div>',
             unsafe_allow_html=True,
         )
 

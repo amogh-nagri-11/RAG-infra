@@ -42,3 +42,13 @@ class HealthResponse(BaseModel):
     status: str
     app: str
     index_ready: bool
+
+
+class UploadResponse(BaseModel):
+    """Result of adding a document to the corpus (POST /documents)."""
+
+    doc_id: str
+    filename: str
+    chunks_indexed: int = Field(..., description="Chunks written for this document")
+    total_docs: int = Field(..., description="Documents in the corpus after this upload")
+    total_chunks: int = Field(..., description="Chunks in the index after this upload")

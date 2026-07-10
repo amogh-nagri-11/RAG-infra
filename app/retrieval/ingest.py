@@ -18,7 +18,7 @@ from app.schemas import Chunk
 
 logger = logging.getLogger(__name__)
 
-_SUPPORTED_SUFFIXES = {".txt", ".md", ".pdf"}
+SUPPORTED_SUFFIXES = {".txt", ".md", ".pdf"}
 _CHUNKS_FILENAME = "chunks.jsonl"
 
 # A PDF that normalizes to fewer than this many characters almost certainly has
@@ -32,7 +32,7 @@ def _iter_corpus_files(corpus_dir: Path) -> list[Path]:
     return sorted(
         p
         for p in corpus_dir.rglob("*")
-        if p.is_file() and p.suffix.lower() in _SUPPORTED_SUFFIXES
+        if p.is_file() and p.suffix.lower() in SUPPORTED_SUFFIXES
     )
 
 
